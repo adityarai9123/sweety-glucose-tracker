@@ -6,9 +6,10 @@ const range = 'Value must be between 40 and 600 mg/dl.';
 const glucoseValue = z.number({
   error: ({ input }) => {
     const blank = input == null || (typeof input === 'string' && input.trim() === '');
-    return blank ? 'Please enter a glucose value.' : range;
+    return blank ? 'Please enter a glucose value.' : 'Please enter a valid glucose value.';
   },
-}).int(range).min(40, range).max(600, range);
+}).min(40, range).max(600, range)
+  .refine(Number.isInteger, 'Value must be a whole number.');
 
 const params = z.object({
   id: z.string().regex(/^[1-9]\d{0,18}$/)

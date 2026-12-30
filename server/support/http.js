@@ -12,8 +12,8 @@ export async function startApi(t, db, readings) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function request(method, path, body, cookie, origin = env.clientOrigin) {
-    const headers = { Origin: origin, 'Content-Type': 'application/json' };
+  async function request(method, path, body, cookie, origin = env.clientOrigin, extraHeaders = {}) {
+    const headers = { Origin: origin, 'Content-Type': 'application/json', ...extraHeaders };
     if (cookie) headers.Cookie = cookie;
     const response = await fetch(base + path, { method, headers, body: JSON.stringify(body) });
     return {

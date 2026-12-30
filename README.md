@@ -1,8 +1,8 @@
 # sweety-glucose-tracker
 
-Sweety tracks up to four daily blood glucose readings per user. Phase 4 includes
-authenticated reading and report APIs, PostgreSQL persistence and a React
-placeholder. Charts and frontend workflows are deferred.
+Sweety tracks up to four daily blood glucose readings per user. The React
+frontend uses Express and PostgreSQL for authentication, reading history and
+daily, month-to-date and previous-month reports.
 
 ## Local setup
 
@@ -51,7 +51,9 @@ npm run migrate
 npm run dev
 ```
 
-Open http://localhost:5173 and visit http://localhost:5173/api/health.
+Open http://localhost:5173 to register or sign in. Use the same host and port
+as CLIENT_ORIGIN so browser writes pass the origin check. To check database
+connectivity, visit http://localhost:5173/api/health.
 Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 `{"status":"ok"}`. A database failure returns HTTP 503 with
 `{"status":"unavailable"}`. Missing DATABASE_URL stops API startup.
@@ -64,6 +66,39 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 | npm run test:integration | Verify the isolated database, migrate it and run real PostgreSQL tests |
 | npm run seed | Add fictional demo data to the development application database |
 | npm run build | Build the client into client/dist |
+
+## Browser workflow
+
+Run `npm run dev` from the repository root to start both workspaces. For
+separate terminals, use `npm run dev:server` and `npm run dev:client`.
+The client uses React Router, Lucide icons and CSS design tokens. No database
+URL or signing key belongs in the client environment.
+
+- **/register** creates an account and returns to **/login**. Sign in with
+  the same credentials. Refreshing a page restores the HttpOnly cookie
+  session through GET /api/auth/me. Log out from the sidebar or mobile header.
+- **/dashboard** opens on the application's current day. Use the date
+  picker or arrows, then choose Add for an empty slot. The reading dialog
+  marks occupied slots. Use the pencil to edit and the bin to confirm deletion.
+- **/readings** shows the full history. Filter by date and use Clear filter
+  to restore all dates. Editing a reading can move it to a free slot or date.
+- **/reports** uses the selected date for Daily, Month to date or Monthly
+  (previous calendar month). The API supplies all statistics and date ranges.
+
+Authenticated GET /api/calendar returns only `today` (YYYY-MM-DD) and
+`timezone` (APP_TIMEZONE). Browser requests use relative /api paths and
+include cookies. To serve client/dist outside Vite, route /api to Express
+and serve index.html for React Router paths. Production cookies require HTTPS.
+
+Select the profile indicator to see the full name and email. Protected tabs
+recheck the session on focus and when they become visible. Browsers with
+BroadcastChannel also send login and logout notifications without account data
+or tokens. Changing accounts cancels outstanding requests and resets the workspace.
+If verification fails, retry it before making changes.
+
+Requests time out after 20 seconds. Sweety never retries writes automatically.
+After an interrupted save or deletion, reload the readings to check whether
+the change reached the server before submitting again.
 
 ## Authentication API
 
@@ -88,6 +123,12 @@ Login signs an eight-hour HS256 JWT with the user ID as subject. The browser
 stores it in the HttpOnly, SameSite=Strict `sweety_session` cookie scoped to
 `/api`. Production enables Secure and requires HTTPS. Logout clears the cookie.
 A copied token remains valid until expiry unless the signing key changes.
+
+For account-specific requests the browser sends the optional
+`X-Expected-User-Id` header. A mismatch with the verified cookie subject
+returns HTTP 412 before the operation runs, and the browser checks the session
+again. Only the verified JWT subject determines ownership. Other clients can
+omit the header. Session discovery uses /api/auth/me without an expected ID.
 
 Use relative `/api` URLs through Vite. For direct same-site requests to the API,
 use `credentials: 'include'` from CLIENT_ORIGIN. For state-changing API requests,
@@ -132,7 +173,12 @@ Example single-reading response
 PATCH accepts a nonempty subset such as `{"glucoseValue":110}`. Omitting
 glucoseValue on PATCH preserves the stored value. Missing glucose on creation
 and null or blank glucose on either write return 400 with "Please enter a glucose value."
-Numeric strings are rejected. POST requires
+Malformed values such as abc or 95mg and nonnumeric JSON types return
+"Please enter a valid glucose value."
+Values below 40 or above 600 return "Value must be between 40 and 600 mg/dl."
+Within that range, fractional values such as 95.5 return "Value must be a whole number."
+Both forms and the API reject fractions without rounding or truncating them.
+The API also rejects numeric strings. POST requires
 all three fields. Unknown fields, including userId, are rejected. Values must
 be JSON integers from 40 to 600 mg/dl. Dates must be real YYYY-MM-DD calendar
 dates through today in APP_TIMEZONE. Dates remain strings without time conversion.

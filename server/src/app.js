@@ -8,7 +8,8 @@ import { reportRouter } from './routes/reports.js';
 import { reportRepository } from './repositories/reports.js';
 import { readingRepository } from './repositories/readings.js';
 import { userRepository } from './repositories/users.js';
-import { checkOrigin } from './middleware/auth.js';
+import { checkOrigin, session } from './middleware/auth.js';
+import { todayIn } from './utils/readings.js';
 import { healthRouter } from './routes/health.js';
 import { handleError, notFound } from './middleware/errors.js';
 
@@ -16,7 +17,7 @@ export function createApp(db, env, users = userRepository(db), readings = readin
   const app = express();
   app.set('env', env.nodeEnv);
   app.use(helmet());
-  app.use(['/api/auth', '/api/readings', '/api/reports'], (req, res, next) => {
+  app.use(['/api/auth', '/api/readings', '/api/reports', '/api/calendar'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
@@ -25,6 +26,9 @@ export function createApp(db, env, users = userRepository(db), readings = readin
   app.use(cookieParser());
   app.use(express.json());
   app.use('/api/auth', authRouter(users, env));
+  app.get('/api/calendar', session(env).requireAuth, (req, res) => {
+    res.json({ timezone: env.timezone, today: todayIn(env.timezone) });
+  });
   app.use('/api/readings', readingRouter(readings, env));
   app.use('/api/reports', reportRouter(reportRepository(db), env));
   app.use('/api/health', healthRouter(db));

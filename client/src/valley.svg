@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 630">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#dcf5ed" stop-opacity="0"/><stop offset=".48" stop-color="#fff7d7"/>
+    </linearGradient>
+    <linearGradient id="lake" x2=".2" y2="1">
+      <stop stop-color="#b8eade"/><stop offset="1" stop-color="#4fb9b0"/>
+    </linearGradient>
+    <path id="tree" d="M0 0l-4-42-22-2 12-27-7-1 12-26-6-1 15-46 15 46-6 1 12 26-7 1 12 27-22 2-3 42Z"/>
+    <g id="grove">
+      <use href="#tree" transform="translate(0 0) scale(.6)"/>
+      <use href="#tree" transform="translate(18 5) scale(.85)"/>
+      <use href="#tree" transform="translate(35 0) scale(.57)"/>
+      <use href="#tree" transform="translate(54 6) scale(.73)"/>
+    </g>
+    <g id="sprig" stroke="currentColor" fill="currentColor">
+      <path d="M0 0q-8-42 0-93" fill="none" stroke-width="3"/>
+      <path d="M-3-21Q-48-35-40-59Q-13-55-3-21M-4-47Q29-54 29-86Q6-82-4-47M-2-67Q-29-77-23-104Q-1-96-2-67M0-85Q-10-116 9-126Q20-112 0-85"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h800v630H0z"/>
+  <circle cx="521" cy="161" r="113" fill="#fff5c8" opacity=".55"/>
+  <circle cx="521" cy="161" r="85" fill="#ffce7d"/>
+  <g fill="#fff" opacity=".85">
+    <path d="M19 108q8-12 51-11q38-48 89-5q30-4 46 8q42 0 63 8Z"/>
+    <path d="M564 148q25-6 60-8q30-34 73-9q23-5 48 10l43 7Z"/>
+    <path d="M312 173q26-15 49-7q41-26 72 2l41 5Z"/>
+  </g>
+  <path d="M303 83q11-2 20 9q4-12 17-15m19-23q10 0 15 8q6-10 15-11m-6 52q8-1 13 6q5-8 13-8"
+    fill="none" stroke="#347872" stroke-width="3.5" stroke-linecap="round"/>
+  <path fill="#acdace" d="M0 215Q85 125 194 186T320 209T443 194Q521 234 606 192T800 131V350H0Z"/>
+  <path fill="#75c4b3" d="M0 171Q100 207 175 203T390 251Q477 290 609 221T800 183V369H0Z"/>
+  <path fill="#43a699" d="M0 187Q83 198 147 244Q184 262 233 261Q301 259 428 303L0 340ZM800 215Q743 204 682 247T510 302L800 326Z"/>
+  <path fill="url(#lake)" d="M0 300H800V630H0Z"/>
+  <path fill="#fff5c8" opacity=".8" d="M421 300h170l-95 8 62 3-113 6 87 5-195 8 87-8-34-2 82-12Z"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="4" opacity=".68">
+    <path d="M248 335h79m-17 13h79m11 0h12m46-10h102m-159 37h94m-67 16h105m-180 28h98m-150-27h36m205-37h39"/>
+  </g>
+  <g fill="#238c82">
+    <use href="#grove" transform="translate(181 320) scale(.56)"/>
+    <use href="#grove" transform="translate(135 317) scale(.79)"/>
+    <use href="#grove" transform="translate(644 349) scale(.64)"/>
+    <path d="M0 233Q152 306 305 315Q191 330 0 343ZM800 259L800 342H550Q677 317 800 259Z"/>
+  </g>
+  <g fill="#126e68">
+    <use href="#grove" transform="translate(48 359) scale(1.55)"/>
+    <use href="#grove" transform="translate(707 387) scale(1.5)"/>
+    <path d="M0 299Q80 331 253 348L0 387ZM800 282Q725 339 596 363L800 380Z"/>
+  </g>
+  <path fill="#8acc9a" d="M0 336Q131 354 263 412Q384 459 550 401T800 362V630H0Z"/>
+  <path fill="#4cab87" d="M0 362Q280 460 453 449T800 365V630H0Z"/>
+  <path fill="#ffe0a2" d="M576 408Q342 454 467 482Q709 529 539 630H228Q580 515 395 490Q270 459 576 408Z"/>
+  <path d="M0 402Q96 389 175 475Q271 477 371 561L0 630ZM800 412Q668 390 572 517L800 580Z" fill="#208d78"/>
+  <g fill="#0b625b">
+    <use href="#tree" transform="translate(758 495) scale(1.9)"/>
+    <use href="#tree" transform="translate(697 516) scale(1.24)"/>
+    <use href="#tree" transform="translate(35 452) scale(2.18)"/>
+    <path d="M0 446Q128 414 174 526Q268 499 351 606L292 630H0ZM800 449Q706 454 634 530Q578 525 531 630H800Z"/>
+  </g>
+  <g color="#104e4b">
+    <use href="#sprig" transform="translate(91 602) rotate(-26) scale(1.6)"/>
+    <use href="#sprig" transform="translate(120 610) rotate(28) scale(1.28)"/>
+    <use href="#sprig" transform="translate(728 604) rotate(32) scale(1.7)"/>
+    <use href="#sprig" transform="translate(660 638) rotate(-23) scale(1.22)"/>
+  </g>
+  <path d="M0 527Q84 570 130 567T331 630H0ZM800 529Q685 544 546 630H800Z" fill="#104e4b"/>
+  <g color="#6bc4a0">
+    <use href="#sprig" transform="translate(59 666) rotate(35) scale(.96)"/>
+    <use href="#sprig" transform="translate(228 638) rotate(-19) scale(.68)"/>
+    <use href="#sprig" transform="translate(735 659) rotate(-22) scale(.83)"/>
+  </g>
+  <g fill="#ffe5a0">
+    <circle cx="199" cy="517" r="6"/><circle cx="217" cy="529" r="4"/><circle cx="178" cy="538" r="5"/>
+    <circle cx="693" cy="492" r="4"/><circle cx="684" cy="513" r="5"/><circle cx="705" cy="510" r="4"/>
+    <circle cx="122" cy="416" r="4"/><circle cx="138" cy="426" r="3"/>
+  </g>
+</svg>

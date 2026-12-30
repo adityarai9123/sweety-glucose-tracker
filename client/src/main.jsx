@@ -1,18 +1,28 @@
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import AppLayout from './layouts/AppLayout';
+import AuthPage from './pages/AuthPage';
+import Dashboard from './pages/Dashboard';
+import Readings from './pages/Readings';
+import Reports from './pages/Reports';
 import './style.css';
 
 function App() {
-  return (
-    <main>
-      <svg width="56" viewBox="0 0 48 56" aria-hidden="true">
-        <path fill="#b83f57" d="M24 1Q3 25 3 34a21 21 0 0 0 42 0Q45 25 24 1"/>
-        <path fill="none" stroke="white" strokeWidth="3" strokeLinecap="round"
-          strokeLinejoin="round" d="M10 34h8l4-9 5 16 4-7h7"/>
-      </svg>
-      <h1>Sweety</h1>
-      <p>Your blood glucose tracker is coming soon.</p>
-    </main>
-  );
+  const { user } = useAuth();
+  return <Routes>
+    {user ? <Route element={<AppLayout />}>
+      <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/readings" element={<Readings />} />
+      <Route path="/reports" element={<Reports />} />
+    </Route> : <>
+      <Route path="/login" element={<AuthPage key="login" />} />
+      <Route path="/register" element={<AuthPage key="register" register />} />
+    </>}
+    <Route path="*" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
+  </Routes>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <BrowserRouter><AuthProvider><App /></AuthProvider></BrowserRouter>,
+);

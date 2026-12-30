@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { handleError } from '../src/middleware/errors.js';
+import jwt from 'jsonwebtoken';
+import { todayIn } from '../src/utils/readings.js';
 
 const env = {
-  nodeEnv: 'test', clientOrigin: 'https://allowed.example', jwtSecret: randomBytes(32).toString('hex'),
+  nodeEnv: 'test', timezone: 'Asia/Kolkata', clientOrigin: 'https://allowed.example', jwtSecret: randomBytes(32).toString('hex'),
 };
 
 async function start(t, query) {
@@ -15,6 +17,15 @@ async function start(t, query) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   return `http://127.0.0.1:${server.address().port}/api`;
 }
+
+test('calendar requires a session and only exposes the local day and timezone', async t => {
+  const api = await start(t);
+  assert.equal((await fetch(api + '/calendar')).status, 401);
+  const token = jwt.sign({ sub: '1' }, env.jwtSecret, { expiresIn: 60 });
+  const response = await fetch(api + '/calendar', { headers: { Cookie: 'sweety_session=' + token } });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { today: todayIn(env.timezone), timezone: env.timezone });
+});
 
 test('health checks the database', async t => {
   let sql;

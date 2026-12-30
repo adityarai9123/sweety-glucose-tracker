@@ -22,6 +22,6 @@ export function authRouter(users, env) {
   router.post('/register', limiter(), validateBody(registerSchema), controller.register);
   router.post('/login', limiter(), validateBody(loginSchema), controller.login);
   router.get('/me', cookies.requireAuth, controller.me);
-  router.post('/logout', controller.logout);
+  router.post('/logout', cookies.checkLogout, controller.logout);
   return router;
 }

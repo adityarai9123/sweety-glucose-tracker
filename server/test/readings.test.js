@@ -41,6 +41,23 @@ async function setup(t) {
   };
 }
 
+test('expected identity only rejects mismatches and never authorizes a request', async t => {
+  const { request, env } = await startApi(t, null, memoryReadings());
+  const cookie = 'sweety_session=' + jwt.sign({ sub: '2' }, env.jwtSecret, { expiresIn: 60 });
+  const send = (method, path, expected, session = cookie) =>
+    request(method, path, method === 'POST' && path === '/readings' ? sample : undefined,
+      session, env.clientOrigin, { 'X-Expected-User-Id': expected });
+  assert.equal((await send('GET', '/readings', '2', null)).status, 401);
+  for (const [method, path] of [['GET', '/readings'], ['POST', '/readings'],
+    ['DELETE', '/readings/1'], ['GET', '/calendar'], ['GET', '/reports/daily'], ['POST', '/auth/logout']]) {
+    const result = await send(method, path, '1');
+    assert.equal(result.status, 412);
+    assert.equal(result.cookie, undefined);
+  }
+  assert.deepEqual((await send('GET', '/readings', '2')).data.readings, []);
+  assert.equal((await send('POST', '/readings', '2')).status, 201);
+});
+
 test('calendar day follows the configured timezone at a year boundary', () => {
   const now = new Date('2024-12-31T18:30:00Z');
   assert.equal(todayIn('Asia/Kolkata', new Date(now.getTime() - 1)), '2024-12-31');
@@ -58,7 +75,7 @@ test('all reading routes require authentication and writes check origin', async 
 
 test('glucose is required, numeric and an integer in the inclusive range', async t => {
   const api = await setup(t);
-  for (const glucoseValue of [undefined, null, 39, 601, 100.5, '105', true]) {
+  for (const glucoseValue of [undefined, null, 39, 601]) {
     const result = await api('POST', '', { ...sample, glucoseValue });
     assert.equal(result.status, 400);
     assert.equal(result.data.error, glucoseValue == null ? 'Please enter a glucose value.'
@@ -70,13 +87,19 @@ test('glucose is required, numeric and an integer in the inclusive range', async
   }
 });
 
-test('POST and PATCH distinguish missing glucose from non-numeric input', async t => {
+test('POST and PATCH distinguish blank, out-of-range and fractional glucose values', async t => {
   const api = await setup(t);
   const created = await api('POST', '', sample);
   const path = '/' + created.data.reading.id;
-  for (const glucoseValue of [null, '', '  \t\n ', '105']) {
-    const expected = glucoseValue === '105' ? 'Value must be between 40 and 600 mg/dl.'
-      : 'Please enter a glucose value.';
+  const required = 'Please enter a glucose value.';
+  const range = 'Value must be between 40 and 600 mg/dl.';
+  const whole = 'Value must be a whole number.';
+  const invalid = 'Please enter a valid glucose value.';
+  for (const [glucoseValue, expected] of [
+    [null, required], ['', required], ['  \t\n ', required], ['105', invalid],
+    ['abc', invalid], ['95mg', invalid], [true, invalid], [{}, invalid],
+    [39.5, range], [600.1, range], [40.1, whole], [95.5, whole], [599.9, whole],
+  ]) {
     for (const result of [
       await api('POST', '', { ...sample, glucoseValue }),
       await api('PATCH', path, { glucoseValue }),
