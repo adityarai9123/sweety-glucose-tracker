@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { slots, todayIn } from '../utils/readings.js';
+import { slots } from '../utils/readings.js';
+import { calendarDate } from './date.js';
 
 const range = 'Value must be between 40 and 600 mg/dl.';
 const glucoseValue = z.number({
@@ -15,9 +16,7 @@ const params = z.object({
 });
 
 export function readingValidators(timezone) {
-  const date = z.iso.date({ error: 'Enter a valid date in YYYY-MM-DD format.' })
-    .refine(value => !value.startsWith('0000'), 'Invalid calendar date.')
-    .refine(value => value <= todayIn(timezone), 'Date cannot be in the future.');
+  const date = calendarDate(timezone);
   const create = z.strictObject({
     glucoseValue, date, timeSlot: z.enum(slots, { error: 'Invalid time slot.' }),
   });

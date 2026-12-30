@@ -4,6 +4,8 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { authRouter } from './routes/auth.js';
 import { readingRouter } from './routes/readings.js';
+import { reportRouter } from './routes/reports.js';
+import { reportRepository } from './repositories/reports.js';
 import { readingRepository } from './repositories/readings.js';
 import { userRepository } from './repositories/users.js';
 import { checkOrigin } from './middleware/auth.js';
@@ -14,7 +16,7 @@ export function createApp(db, env, users = userRepository(db), readings = readin
   const app = express();
   app.set('env', env.nodeEnv);
   app.use(helmet());
-  app.use(['/api/auth', '/api/readings'], (req, res, next) => {
+  app.use(['/api/auth', '/api/readings', '/api/reports'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
@@ -24,6 +26,7 @@ export function createApp(db, env, users = userRepository(db), readings = readin
   app.use(express.json());
   app.use('/api/auth', authRouter(users, env));
   app.use('/api/readings', readingRouter(readings, env));
+  app.use('/api/reports', reportRouter(reportRepository(db), env));
   app.use('/api/health', healthRouter(db));
   app.use(notFound);
   app.use(handleError);

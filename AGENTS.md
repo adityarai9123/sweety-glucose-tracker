@@ -1,7 +1,8 @@
 # Working on Sweety
 
 - Use JavaScript ES modules, npm workspaces, React/Vite, Express and PostgreSQL via pg. Keep scripts compatible with Windows PowerShell.
-- Phase 3 includes authentication and reading CRUD. Defer reports, charts and frontend features. Stop for review before committing or pushing.
+- Phase 4 includes authentication, reading CRUD and reports. Defer charts and frontend features. Stop for review before committing or pushing.
+- GET /api/reports/daily, /mtd and /monthly require a verified session and one valid date through today in APP_TIMEZONE. Use inclusive calendar ranges for the selected day, month through that date and previous calendar month respectively. Scope aggregates to req.user.id. Compute daily statistics and ordered readings in one SQL statement. Return count zero and null glucose statistics for empty ranges.
 - POST/GET /api/readings and GET/PATCH/DELETE /api/readings/:id require verified cookies. Scope every query to req.user.id and return 404 for inaccessible rows. Example POST body `{"date":"2024-02-29","timeSlot":"after_lunch","glucoseValue":105}` returns 201 with `{"reading":{"id":"1","date":"2024-02-29","timeSlot":"after_lunch","glucoseValue":105}}`. Lists use readings, optional date filtering and descending dates with chronological slots.
 - Require strict calendar dates through today in APP_TIMEZONE and JSON integers 40–600. PATCH only supplied fields and refresh updated_at. Preserve the database slot constraint and translate conflicts to 409.
 - Run npm run test:integration only with TEST_DATABASE_URL targeting local sweety_test. Verify database name and loopback address before migrations or writes, never fall back to DATABASE_URL, and clean up only test fixtures. Roll back negative SQL probes on a dedicated connection. npm run seed requires explicit NODE_ENV=development and verified local sweety.

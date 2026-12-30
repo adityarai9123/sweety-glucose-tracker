@@ -117,10 +117,18 @@ test('isolated PostgreSQL reading and account contracts', async t => {
     const result = await request('POST', '/auth/login', account);
     assert.equal(result.status, 200);
     assert.ok(result.cookie);
-    return (method, suffix = '', body) => request(method, '/readings' + suffix, body, result.cookie);
+    return {
+      readings: (method, suffix = '', body) => request(method, '/readings' + suffix, body, result.cookie),
+      async report(type, date) {
+        const response = await request('GET', '/reports/' + type + '?date=' + date, undefined, result.cookie);
+        assert.equal(response.status, 200);
+        assert.equal(response.cacheControl, 'no-store');
+        return response.data.report;
+      },
+    };
   }
-  const owner = await login(accounts[0]);
-  const other = await login(accounts[1]);
+  const { readings: owner, report } = await login(accounts[0]);
+  const { readings: other, report: otherReport } = await login(accounts[1]);
   const input = { date: '2020-02-29', timeSlot: 'after_lunch', glucoseValue: 40 };
   const attempts = await Promise.all([owner('POST', '', input), owner('POST', '', input)]);
   assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
@@ -187,5 +195,65 @@ test('isolated PostgreSQL reading and account contracts', async t => {
     assert.equal((await owner('DELETE', path)).status, 204);
     assert.equal((await owner('GET', path)).status, 404);
     assert.equal((await other('GET')).data.readings.length, 1);
+  });
+
+  await t.test('daily snapshots reflect CRUD, preserve slot order and isolate users', async () => {
+    const date = '2024-02-15';
+    const empty = {
+      type: 'daily', selectedDate: date, startDate: date, endDate: date,
+      highest: null, lowest: null, average: null, count: 0, readings: [],
+    };
+    assert.deepEqual(await report('daily', date), empty);
+    assert.equal((await other('POST', '', { ...input, date })).status, 201);
+    assert.deepEqual(await report('daily', date), empty);
+    const readings = [];
+    for (const [timeSlot, glucoseValue] of [
+      ['after_dinner', 180], ['after_lunch', 138], ['after_breakfast', 128], ['morning_fasting', 95],
+    ]) {
+      const result = await owner('POST', '', { date, timeSlot, glucoseValue });
+      assert.equal(result.status, 201);
+      readings.unshift(result.data.reading);
+    }
+    assert.deepEqual(await report('daily', date), {
+      ...empty, highest: 180, lowest: 95, average: 135.3, count: 4, readings,
+    });
+    assert.equal((await otherReport('daily', date)).count, 1);
+    const path = '/' + readings[3].id;
+    assert.equal((await owner('PATCH', path, { glucoseValue: 199 })).status, 200);
+    const edited = await report('daily', date);
+    assert.equal(edited.highest, 199);
+    assert.equal(edited.average, 140);
+    assert.equal(edited.readings[3].glucoseValue, 199);
+    assert.equal((await owner('DELETE', path)).status, 204);
+    assert.deepEqual(await report('daily', date), {
+      ...empty, highest: 138, lowest: 95, average: 120.3, count: 3, readings: readings.slice(0, 3),
+    });
+  });
+
+  await t.test('MTD stops at the selection and monthly includes leap day with both boundaries', async () => {
+    for (const [date, glucoseValue] of [
+      ['2016-01-31', 500], ['2016-02-01', 90], ['2016-02-15', 111],
+      ['2016-02-16', 160], ['2016-02-29', 180], ['2016-03-01', 600],
+    ]) {
+      assert.equal((await owner('POST', '', { ...input, date, glucoseValue })).status, 201);
+    }
+    assert.equal((await other('POST', '', { ...input, date: '2016-02-01' })).status, 201);
+    assert.deepEqual(await report('mtd', '2016-02-15'), {
+      type: 'mtd', selectedDate: '2016-02-15', startDate: '2016-02-01', endDate: '2016-02-15',
+      highest: 111, lowest: 90, average: 100.5, count: 2,
+    });
+    assert.deepEqual(await report('monthly', '2016-03-22'), {
+      type: 'monthly', selectedDate: '2016-03-22', startDate: '2016-02-01', endDate: '2016-02-29',
+      highest: 180, lowest: 90, average: 135.3, count: 4,
+    });
+    assert.equal((await otherReport('monthly', '2016-03-01')).count, 1);
+    for (const type of ['mtd', 'monthly']) {
+      const result = await report(type, '2015-05-10');
+      assert.equal(result.count, 0);
+      assert.equal(result.average, null);
+      assert.equal(result.highest, null);
+      assert.equal(result.lowest, null);
+      assert.equal('readings' in result, false);
+    }
   });
 });

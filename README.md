@@ -1,8 +1,8 @@
 # sweety-glucose-tracker
 
-Sweety tracks up to four daily blood glucose readings per user. Phase 3 includes
-Express authentication, health and reading APIs, PostgreSQL persistence and a
-React placeholder. Reports, charts and frontend workflows are deferred.
+Sweety tracks up to four daily blood glucose readings per user. Phase 4 includes
+authenticated reading and report APIs, PostgreSQL persistence and a React
+placeholder. Charts and frontend workflows are deferred.
 
 ## Local setup
 
@@ -60,7 +60,7 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 | --- | --- |
 | npm run dev:client | Start Vite alone |
 | npm run dev:server | Start Express in watch mode |
-| npm test | Run HTTP, reading, authentication, configuration and migration checks without PostgreSQL |
+| npm test | Run API, report range, configuration and migration checks without PostgreSQL |
 | npm run test:integration | Verify the isolated database, migrate it and run real PostgreSQL tests |
 | npm run seed | Add fictional demo data to the development application database |
 | npm run build | Build the client into client/dist |
@@ -146,6 +146,57 @@ Invalid input returns 400, missing or invalid sessions 401, disallowed browser
 writes 403, missing or other users' readings 404 and slot or daily conflicts 409.
 PostgreSQL enforces uniqueness at write time. The API reads the day again to
 explain a conflict, so concurrent edits may affect which 409 message appears.
+
+## Report API
+
+Send the session cookie and exactly one `date=YYYY-MM-DD` query parameter.
+All ranges include both endpoints. Reports assume the selected date cannot
+be later than today in APP_TIMEZONE, even for a previous-month report.
+Missing, impossible, malformed or future dates and extra parameters return
+400. Monthly reports also reject January of year 0001 because the previous
+month falls outside the supported calendar. Missing or invalid sessions return 401.
+
+| Example request | Inclusive range |
+| --- | --- |
+| GET /api/reports/daily?date=2026-10-15 | Selected day, October 15 |
+| GET /api/reports/mtd?date=2026-10-15 | First day of that month through the selected day, October 1–15 |
+| GET /api/reports/monthly?date=2026-10-15 | Entire previous calendar month, September 1–30 |
+
+Each 200 response covers only the signed-in user's readings. The average
+weights each reading equally and PostgreSQL rounds it to one decimal place.
+JSON numbers can omit a trailing zero. Display the average with one decimal
+place when count is positive.
+
+The daily response includes chronological readings from the same database
+snapshot as the statistics. Example with two readings
+
+```json
+{
+  "report": {
+    "type": "daily", "selectedDate": "2026-10-15",
+    "startDate": "2026-10-15", "endDate": "2026-10-15",
+    "highest": 180, "lowest": 95, "average": 137.5, "count": 2,
+    "readings": [
+      {"id":"42","date":"2026-10-15","timeSlot":"morning_fasting","glucoseValue":95},
+      {"id":"43","date":"2026-10-15","timeSlot":"after_lunch","glucoseValue":180}
+    ]
+  }
+}
+```
+
+Month-to-date and previous-month responses omit the readings array.
+Example month-to-date response
+
+```json
+{"report":{"type":"mtd","selectedDate":"2026-10-15","startDate":"2026-10-01","endDate":"2026-10-15","highest":180,"lowest":95,"average":135,"count":4}}
+```
+
+An empty range returns 200 with count zero and null glucose statistics.
+Daily reports also include `"readings":[]`. Example empty previous month
+
+```json
+{"report":{"type":"monthly","selectedDate":"2026-10-15","startDate":"2026-09-01","endDate":"2026-09-30","highest":null,"lowest":null,"average":null,"count":0}}
+```
 
 ## Testing and local demo
 

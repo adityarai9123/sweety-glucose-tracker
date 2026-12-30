@@ -18,6 +18,7 @@ export async function startApi(t, db, readings) {
     const response = await fetch(base + path, { method, headers, body: JSON.stringify(body) });
     return {
       status: response.status,
+      cacheControl: response.headers.get('cache-control'),
       data: response.status === 204 ? null : await response.json(),
       cookie: response.headers.get('set-cookie')?.split(';')[0],
     };
