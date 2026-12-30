@@ -3,16 +3,18 @@ import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { authRouter } from './routes/auth.js';
+import { readingRouter } from './routes/readings.js';
+import { readingRepository } from './repositories/readings.js';
 import { userRepository } from './repositories/users.js';
 import { checkOrigin } from './middleware/auth.js';
 import { healthRouter } from './routes/health.js';
 import { handleError, notFound } from './middleware/errors.js';
 
-export function createApp(db, env, users = userRepository(db)) {
+export function createApp(db, env, users = userRepository(db), readings = readingRepository(db)) {
   const app = express();
   app.set('env', env.nodeEnv);
   app.use(helmet());
-  app.use('/api/auth', (req, res, next) => {
+  app.use(['/api/auth', '/api/readings'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
@@ -21,6 +23,7 @@ export function createApp(db, env, users = userRepository(db)) {
   app.use(cookieParser());
   app.use(express.json());
   app.use('/api/auth', authRouter(users, env));
+  app.use('/api/readings', readingRouter(readings, env));
   app.use('/api/health', healthRouter(db));
   app.use(notFound);
   app.use(handleError);

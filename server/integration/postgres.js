@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import pg from 'pg';
+import { migrate } from '../src/runMigrations.js';
+import { requireLocalUrl, verifyLocalDatabase } from '../src/config/localDatabase.js';
+import { seedDemo } from '../src/seed.js';
+import { startApi } from '../support/http.js';
+
+dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
+
+function testPool() {
+  const connectionString = requireLocalUrl(process.env.TEST_DATABASE_URL, 'sweety_test');
+  return new pg.Pool({
+    connectionString, connectionTimeoutMillis: 5000,
+    onConnect: client => verifyLocalDatabase(client, 'sweety_test'),
+  });
+}
+
+test('isolated PostgreSQL reading and account contracts', async t => {
+  const db = testPool();
+  const ids = [];
+  t.after(async () => {
+    try {
+      for (const id of ids) {
+        await db.query('DELETE FROM glucose_readings WHERE user_id = $1', [id]);
+        await db.query('DELETE FROM users WHERE id = $1', [id]);
+      }
+    } finally {
+      await db.end();
+    }
+  });
+
+  const client = await db.connect();
+  try {
+    await verifyLocalDatabase(client, 'sweety_test');
+    await migrate(client);
+  } finally {
+    client.release();
+  }
+  const { request } = await startApi(t, db);
+  await t.test('demo seed covers leap February and March to date without overwriting edits', async () => {
+    const temp = await db.connect();
+    try {
+      await temp.query('CREATE TEMP TABLE users (LIKE public.users INCLUDING ALL)');
+      await temp.query('CREATE TEMP TABLE glucose_readings (LIKE public.glucose_readings INCLUDING ALL)');
+      assert.equal(await seedDemo(temp, '2024-03-02'), 31 * 4);
+      await temp.query('UPDATE pg_temp.glucose_readings SET glucose_value = 200');
+      assert.equal(await seedDemo(temp, '2024-03-02'), 0);
+      const { rows } = await temp.query(`
+        SELECT min(reading_date)::text AS first, max(reading_date)::text AS last,
+               count(*)::int AS total, min(glucose_value) AS minimum
+        FROM pg_temp.glucose_readings`);
+      assert.deepEqual(rows[0], { first: '2024-02-01', last: '2024-03-02', total: 124, minimum: 200 });
+      assert.equal(await seedDemo(temp, '2025-01-01'), 32 * 4);
+      const year = await temp.query(`
+        SELECT count(*)::int AS total FROM pg_temp.glucose_readings
+        WHERE reading_date BETWEEN DATE '2024-12-01' AND DATE '2025-01-01'`);
+      assert.equal(year.rows[0].total, 128);
+    } finally {
+      temp.release(true); // Drop the temporary tables with their dedicated connection.
+    }
+  });
+  const accounts = [1, 2].map(() => ({
+    name: 'Integration fixture', email: randomUUID() + '@example.invalid',
+    password: randomBytes(24).toString('hex'),
+  }));
+  async function register(account) {
+    const response = await request('POST', '/auth/register', account);
+    if (response.status === 201) ids.push(response.data.user.id);
+    return response.status;
+  }
+
+  await t.test('concurrent registration', async () => {
+    const statuses = await Promise.all([register(accounts[0]), register(accounts[0])]);
+    assert.deepEqual(statuses.sort(), [201, 409]);
+    assert.equal(await register(accounts[1]), 201);
+  });
+  assert.equal(ids.length, 2);
+
+  await t.test('negative email, foreign key, glucose and slot checks always roll back', async () => {
+    const probe = await db.connect();
+    async function expectViolation(sql, values, code) {
+      await probe.query('SAVEPOINT negative_case');
+      try {
+        await assert.rejects(probe.query(sql, values), { code });
+      } finally {
+        await probe.query('ROLLBACK TO SAVEPOINT negative_case');
+        await probe.query('RELEASE SAVEPOINT negative_case');
+      }
+    }
+    try {
+      await probe.query('BEGIN');
+      await expectViolation(
+        'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3)',
+        ['Duplicate fixture', accounts[0].email, 'unused'], '23505',
+      );
+      const insert = `INSERT INTO glucose_readings (user_id, reading_date, time_slot, glucose_value)
+                      VALUES ($1, $2, $3, $4)`;
+      await expectViolation(insert, ['-1', '2020-01-01', 'after_lunch', 100], '23503');
+      for (const value of [39, 601]) {
+        await expectViolation(insert, [ids[0], '2020-01-01', 'after_lunch', value], '23514');
+      }
+      await expectViolation(insert, [ids[0], '2020-01-01', 'unknown', 100], '23514');
+    } finally {
+      try {
+        await probe.query('ROLLBACK');
+      } finally {
+        probe.release(true);
+      }
+    }
+  });
+
+  async function login(account) {
+    const result = await request('POST', '/auth/login', account);
+    assert.equal(result.status, 200);
+    assert.ok(result.cookie);
+    return (method, suffix = '', body) => request(method, '/readings' + suffix, body, result.cookie);
+  }
+  const owner = await login(accounts[0]);
+  const other = await login(accounts[1]);
+  const input = { date: '2020-02-29', timeSlot: 'after_lunch', glucoseValue: 40 };
+  const attempts = await Promise.all([owner('POST', '', input), owner('POST', '', input)]);
+  assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
+  const { id } = attempts.find(r => r.status === 201).data.reading;
+  const path = '/' + id;
+
+  await t.test('authenticated reads and user isolation', async () => {
+    assert.deepEqual((await owner('GET', path)).data, { reading: { id, ...input } });
+    assert.deepEqual((await other('GET')).data, { readings: [] });
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      assert.equal((await other(method, path, method === 'PATCH' ? { glucoseValue: 90 } : undefined)).status, 404);
+    }
+    assert.equal((await other('POST', '', input)).status, 201);
+  });
+
+  await t.test('concurrent partial edits preserve distinct fields', async () => {
+    const timestamp = async () => (await db.query(
+      'SELECT updated_at FROM glucose_readings WHERE user_id = $1 AND id = $2', [ids[0], id],
+    )).rows[0].updated_at;
+    const before = await timestamp();
+    const updates = await Promise.all([
+      owner('PATCH', path, { glucoseValue: 600 }),
+      owner('PATCH', path, { date: '2020-03-01' }),
+    ]);
+    assert.deepEqual(updates.map(r => r.status), [200, 200]);
+    assert.ok(await timestamp() > before);
+    assert.deepEqual((await owner('GET', path)).data.reading,
+      { id, ...input, date: '2020-03-01', glucoseValue: 600 });
+  });
+
+  await t.test('two moves to a free slot on a partially filled date have one winner', async () => {
+    const source = '2020-01-10';
+    const paths = [];
+    for (const timeSlot of ['after_breakfast', 'after_dinner']) {
+      const created = await owner('POST', '', { ...input, date: source, timeSlot });
+      assert.equal(created.status, 201);
+      paths.push('/' + created.data.reading.id);
+    }
+    const target = { date: '2020-03-01', timeSlot: 'morning_fasting' };
+    const results = await Promise.all(paths.map(p => owner('PATCH', p, target)));
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal(results.find(r => r.status === 409).data.error,
+      'You already have a Morning (fasting) reading for this date.');
+    assert.equal((await owner('GET', '?date=' + source)).data.readings.length, 1);
+    assert.equal((await owner('GET', '?date=' + target.date)).data.readings.length, 2);
+    for (const p of paths) assert.equal((await owner('DELETE', p)).status, 204);
+  });
+
+  await t.test('full days, ordered filtering, edit conflicts and deletion', async () => {
+    const slots = ['morning_fasting', 'after_breakfast', 'after_lunch', 'after_dinner'];
+    for (const timeSlot of [...slots].reverse()) {
+      assert.equal((await owner('POST', '', { ...input, timeSlot })).status, 201);
+    }
+    const day = (await owner('GET', '?date=' + input.date)).data.readings;
+    assert.deepEqual(day.map(row => row.timeSlot), slots);
+    assert.equal((await owner('GET')).data.readings[0].id, id);
+    assert.equal((await owner('PATCH', '/' + day[0].id, { glucoseValue: 100 })).status, 200);
+    const duplicate = await owner('PATCH', '/' + day[0].id, { timeSlot: 'after_lunch' });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.data.error, 'You already have an After lunch reading for this date.');
+    const full = await owner('PATCH', path, { date: input.date });
+    assert.equal(full.status, 409);
+    assert.equal(full.data.error, 'You can add only 4 readings per day.');
+    assert.equal((await owner('DELETE', path)).status, 204);
+    assert.equal((await owner('GET', path)).status, 404);
+    assert.equal((await other('GET')).data.readings.length, 1);
+  });
+});
