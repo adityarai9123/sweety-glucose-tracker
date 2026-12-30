@@ -72,7 +72,7 @@ test('daily uses one query for the signed-in user and returns ordered reading de
 });
 
 test('empty summaries retain null statistics and bind the correct user and range', async t => {
-  const empty = { highest: null, lowest: null, count: 0, average: null };
+  const empty = { highest: null, lowest: null, count: 0, average: null, trend: [] };
   const query = t.mock.fn(async () => ({ rows: [empty] }));
   const get = await setup(t, query);
   for (const [type, user, startDate, endDate] of [

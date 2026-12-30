@@ -5,12 +5,27 @@ import { ReadingDialog } from '../components/ReadingDialog';
 
 export function useReadings(history = false) {
   const { today } = useOutletContext();
-  const [selected, setDate] = useState('');
+  const [selected, setSelected] = useState('');
+  const [page, setPage] = useState(1);
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState('');
   const date = history ? selected : selected || today;
-  const path = history ? '/readings' + (date ? '?date=' + date : '') : '/reports/daily?date=' + date;
+  const path = history
+    ? `/readings?page=${page}&limit=20` + (date ? '&date=' + date : '')
+    : '/reports/daily?date=' + date;
   const resource = useResource(path);
+  const lastPage = resource.data?.pagination?.totalPages;
+
+  function setDate(value) {
+    setSelected(value);
+    setPage(1);
+  }
+
+  useEffect(() => {
+    if (lastPage !== undefined && page > Math.max(1, lastPage)) {
+      setPage(Math.max(1, lastPage));
+    }
+  }, [page, lastPage]);
 
   useEffect(() => {
     if (!notice) return;
@@ -29,7 +44,7 @@ export function useReadings(history = false) {
     setAction({ reading, remove });
   }
   return {
-    today, date, setDate, resource, open,
+    today, date, setDate, resource, open, setPage,
     feedback: <>
       {notice && <div role="status" className="toast">{notice}</div>}
       {action && <ReadingDialog {...{ today, action, onSaved }} close={() => setAction(null)} />}

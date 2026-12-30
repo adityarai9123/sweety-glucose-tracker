@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Component, lazy, Suspense, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useResource } from '../hooks/useResource';
 import { Button, DateControl, Empty, ErrorMessage, Loading } from '../components/ui';
@@ -6,6 +6,22 @@ import { ReadingTable, Stats } from '../components/ReadingViews';
 import { displayDate } from '../utils/calendar';
 
 const types = { daily: 'Daily', mtd: 'Month to date', monthly: 'Monthly' };
+const TrendChart = lazy(() => import('../components/TrendChart'));
+
+class ChartBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return <ErrorMessage message="The chart could not be loaded. Your report statistics are still available above." />;
+    }
+    return this.props.children;
+  }
+}
 
 export default function Reports() {
   const { today } = useOutletContext();
@@ -35,7 +51,10 @@ export default function Reports() {
       </div>
       <Stats report={report} />
       {!report.count ? <Empty>No readings in this period. Try a different date.</Empty>
-        : type === 'daily' && <ReadingTable readings={report.readings} />}
+        : type === 'daily' ? <ReadingTable readings={report.readings} />
+          : <ChartBoundary key={type + date}>
+            <Suspense fallback={<Loading />}><TrendChart report={report} /></Suspense>
+          </ChartBoundary>}
     </section>}
   </>;
 }

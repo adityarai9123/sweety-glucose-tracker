@@ -1,7 +1,8 @@
 # Working on Sweety
 
 - Use JavaScript ES modules, npm workspaces, React/Vite, Express and PostgreSQL via pg. Keep scripts compatible with Windows PowerShell.
-- Phase 5 includes the React frontend for authentication, reading CRUD and reports. Defer charts and pagination. Stop for review before committing or pushing.
+- Phase 6 includes the React frontend, month-to-date and previous-month trends, paginated history and frontend tests. Stop for review before committing or pushing.
+- Keep summary and daily trend data in one user-scoped statement. Weight the overall average by individual readings. Render absent calendar days as gaps. Only paginate when page or limit is supplied and keep history at 20 per page. npm test runs both workspaces with no live database.
 - Use relative /api requests with cookies. Never store tokens in browser storage. Use /api/calendar for the application day, keep reading dates as calendar strings, and render report statistics from the API. Preserve keyboard access, responsive layouts and request cancellation.
 - GET /api/reports/daily, /mtd and /monthly require a verified session and one valid date through today in APP_TIMEZONE. Use inclusive calendar ranges for the selected day, month through that date and previous calendar month respectively. Scope aggregates to req.user.id. Compute daily statistics and ordered readings in one SQL statement. Return count zero and null glucose statistics for empty ranges.
 - POST/GET /api/readings and GET/PATCH/DELETE /api/readings/:id require verified cookies. Scope every query to req.user.id and return 404 for inaccessible rows. Example POST body `{"date":"2024-02-29","timeSlot":"after_lunch","glucoseValue":105}` returns 201 with `{"reading":{"id":"1","date":"2024-02-29","timeSlot":"after_lunch","glucoseValue":105}}`. Lists use readings, optional date filtering and descending dates with chronological slots.

@@ -7,8 +7,7 @@ export function readingController(service) {
       res.status(result.error ? 409 : 201).json(result);
     },
     async list(req, res) {
-      const readings = await service.list(req.user.id, res.locals.query.date);
-      res.json({ readings });
+      res.json(await service.list(req.user.id, res.locals.query));
     },
     async find(req, res) {
       const reading = await service.find(req.user.id, res.locals.params.id);

@@ -22,9 +22,16 @@ function testPool() {
 test('isolated PostgreSQL reading and account contracts', async t => {
   const db = testPool();
   const ids = [];
+  const accounts = [1, 2].map(() => ({
+    name: 'Integration fixture', email: randomUUID() + '@example.invalid',
+    password: randomBytes(24).toString('hex'),
+  }));
   t.after(async () => {
     try {
-      for (const id of ids) {
+      // A registration can commit even if the HTTP response never arrives.
+      const { rows } = await db.query('SELECT id FROM users WHERE email = ANY($1::text[])',
+        [accounts.map(account => account.email)]);
+      for (const { id } of rows) {
         await db.query('DELETE FROM glucose_readings WHERE user_id = $1', [id]);
         await db.query('DELETE FROM users WHERE id = $1', [id]);
       }
@@ -63,10 +70,6 @@ test('isolated PostgreSQL reading and account contracts', async t => {
       temp.release(true); // Drop the temporary tables with their dedicated connection.
     }
   });
-  const accounts = [1, 2].map(() => ({
-    name: 'Integration fixture', email: randomUUID() + '@example.invalid',
-    password: randomBytes(24).toString('hex'),
-  }));
   async function register(account) {
     const response = await request('POST', '/auth/register', account);
     if (response.status === 201) ids.push(response.data.user.id);
@@ -231,6 +234,9 @@ test('isolated PostgreSQL reading and account contracts', async t => {
   });
 
   await t.test('MTD stops at the selection and monthly includes leap day with both boundaries', async () => {
+    const points = [
+      ['2016-02-01', 90], ['2016-02-15', 111], ['2016-02-16', 160], ['2016-02-29', 180],
+    ].map(([date, value]) => ({ date, average: value, lowest: value, highest: value, count: 1 }));
     for (const [date, glucoseValue] of [
       ['2016-01-31', 500], ['2016-02-01', 90], ['2016-02-15', 111],
       ['2016-02-16', 160], ['2016-02-29', 180], ['2016-03-01', 600],
@@ -241,10 +247,12 @@ test('isolated PostgreSQL reading and account contracts', async t => {
     assert.deepEqual(await report('mtd', '2016-02-15'), {
       type: 'mtd', selectedDate: '2016-02-15', startDate: '2016-02-01', endDate: '2016-02-15',
       highest: 111, lowest: 90, average: 100.5, count: 2,
+      trend: points.slice(0, 2),
     });
     assert.deepEqual(await report('monthly', '2016-03-22'), {
       type: 'monthly', selectedDate: '2016-03-22', startDate: '2016-02-01', endDate: '2016-02-29',
       highest: 180, lowest: 90, average: 135.3, count: 4,
+      trend: points,
     });
     assert.equal((await otherReport('monthly', '2016-03-01')).count, 1);
     for (const type of ['mtd', 'monthly']) {
@@ -254,6 +262,50 @@ test('isolated PostgreSQL reading and account contracts', async t => {
       assert.equal(result.highest, null);
       assert.equal(result.lowest, null);
       assert.equal('readings' in result, false);
+      assert.deepEqual(result.trend, []);
     }
+  });
+
+  await t.test('January reports cover December and weight each individual reading', async () => {
+    for (const [date, timeSlot, glucoseValue] of [
+      ['2022-11-30', 'after_lunch', 600], ['2022-12-31', 'after_lunch', 180],
+      ['2022-12-01', 'morning_fasting', 80], ['2022-12-01', 'after_breakfast', 100],
+      ['2022-12-01', 'after_lunch', 101], ['2023-01-01', 'after_lunch', 40],
+    ]) {
+      assert.equal((await owner('POST', '', { date, timeSlot, glucoseValue })).status, 201);
+    }
+    assert.equal((await other('POST', '', { ...input, date: '2022-12-20' })).status, 201);
+    const december = await report('monthly', '2023-01-10');
+    assert.deepEqual(december, {
+      type: 'monthly', selectedDate: '2023-01-10', startDate: '2022-12-01', endDate: '2022-12-31',
+      highest: 180, lowest: 80, average: 115.3, count: 4,
+      trend: [
+        { date: '2022-12-01', highest: 101, lowest: 80, average: 93.7, count: 3 },
+        { date: '2022-12-31', highest: 180, lowest: 180, average: 180, count: 1 },
+      ],
+    });
+    assert.deepEqual((await report('mtd', '2022-12-31')).trend, december.trend);
+  });
+
+  await t.test('pagination matches full history order, filtering, totals and account boundaries', async () => {
+    const full = (await owner('GET')).data;
+    assert.equal('pagination' in full, false);
+    const total = full.readings.length;
+    const first = (await owner('GET', '?page=1')).data;
+    assert.deepEqual(first.pagination, { page: 1, limit: 20, total, totalPages: Math.ceil(total / 20) });
+    assert.deepEqual(first.readings, full.readings.slice(0, 20));
+    const next = (await owner('GET', '?limit=3&page=2')).data;
+    assert.deepEqual(next.readings, full.readings.slice(3, 6));
+    const filtered = (await owner('GET', '?date=2022-12-01&limit=2')).data;
+    assert.deepEqual(filtered.pagination, { page: 1, limit: 2, total: 3, totalPages: 2 });
+    assert.deepEqual(filtered.readings.map(r => r.timeSlot), ['morning_fasting', 'after_breakfast']);
+    const last = (await owner('GET', '?date=2022-12-01&limit=2&page=2')).data;
+    assert.deepEqual(last.readings.map(r => r.timeSlot), ['after_lunch']);
+    const beyond = (await owner('GET', '?date=2022-12-01&limit=2&page=3')).data;
+    assert.deepEqual(beyond.readings, []);
+    assert.equal(beyond.pagination.total, 3);
+    const isolated = (await other('GET', '?date=2022-12-01&page=1')).data;
+    assert.deepEqual(isolated, { readings: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } });
+    assert.equal((await other('GET', '?limit=100')).data.pagination.total, (await other('GET')).data.readings.length);
   });
 });

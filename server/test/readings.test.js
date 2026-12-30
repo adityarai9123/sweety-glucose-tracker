@@ -133,6 +133,17 @@ test('strict dates, slots, bigint IDs, ownership fields and query validation', a
   }
 });
 
+test('history rejects invalid and repeated pagination parameters before querying', async t => {
+  const api = await setup(t);
+  for (const key of ['page', 'limit']) {
+    for (const value of ['', '0', '-1', '01', '2.5', '1e2', 'abc', '9007199254740993', '1&' + key + '=2']) {
+      assert.equal((await api('GET', '?' + key + '=' + value)).status, 400);
+    }
+  }
+  assert.equal((await api('GET', '?page=1000001')).status, 400);
+  assert.equal((await api('GET', '?limit=101')).status, 400);
+});
+
 test('CRUD preserves partial fields and isolates users', async t => {
   const api = await setup(t);
   const created = await api('POST', '', sample);

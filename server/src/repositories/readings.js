@@ -3,11 +3,32 @@ import { slots } from '../utils/readings.js';
 // PostgreSQL's name for the composite UNIQUE constraint in migration 001.
 const readingSlotConstraint = 'glucose_readings_user_id_reading_date_time_slot_key';
 
-const fields = `id, to_char(reading_date, 'YYYY-MM-DD') AS date,
+const fields = `id::text AS id, to_char(reading_date, 'YYYY-MM-DD') AS date,
   time_slot AS "timeSlot", glucose_value AS "glucoseValue"`;
 
 export function readingRepository(db) {
   return {
+    async page(userId, date, limit, offset) {
+      // Keep totals available even when the requested page has no rows.
+      const { rows } = await db.query(
+        `WITH filtered AS NOT MATERIALIZED (
+           SELECT id, reading_date, time_slot, glucose_value
+           FROM glucose_readings
+           WHERE user_id = $1 AND ($2::date IS NULL OR reading_date = $2)
+         )
+         SELECT (SELECT COUNT(*)::int FROM filtered) AS total,
+                COALESCE(json_agg(items), '[]'::json) AS readings
+         FROM (
+           SELECT ${fields}
+           FROM filtered
+           ORDER BY reading_date DESC, array_position($3::text[], time_slot)
+           LIMIT $4 OFFSET $5
+         ) AS items`,
+        [userId, date, slots, limit, offset],
+      );
+      return rows[0];
+    },
+
     async list(userId, date) {
       const result = await db.query(
         `SELECT ${fields} FROM glucose_readings

@@ -16,6 +16,10 @@ const params = z.object({
     .refine(id => id.length < 19 || id <= '9223372036854775807'),
 });
 
+// Bound both operands before computing the offset, including for very long strings.
+const positiveInt = max => z.string().max(7).regex(/^[1-9]\d*$/)
+  .transform(Number).pipe(z.int().max(max));
+
 export function readingValidators(timezone) {
   const date = calendarDate(timezone);
   const create = z.strictObject({
@@ -23,13 +27,20 @@ export function readingValidators(timezone) {
   });
   const patch = create.partial().refine(data => Object.keys(data).length > 0,
     'Provide at least one reading field.');
-  const query = z.strictObject({ date: date.optional() });
+  const query = z.strictObject({
+    date: date.optional(),
+    page: positiveInt(1_000_000).optional(),
+    limit: positiveInt(100).optional(),
+  });
 
   function validate(schema, source) {
     return (req, res, next) => {
       const result = schema.safeParse(req[source]);
       if (!result.success) {
         const issue = result.error.issues[0];
+        if (['page', 'limit'].includes(issue.path[0])) {
+          return res.status(400).json({ error: 'Invalid pagination parameters.' });
+        }
         const error = source === 'params' ? 'Invalid reading ID.'
           : issue.path.length || issue.code === 'custom' ? issue.message : 'Invalid request';
         return res.status(400).json({ error });

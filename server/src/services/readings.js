@@ -12,7 +12,15 @@ export function readingService(repository) {
   }
 
   return {
-    list: repository.list,
+    async list(userId, { date, page, limit }) {
+      if (page === undefined && limit === undefined) {
+        return { readings: await repository.list(userId, date) };
+      }
+      page ??= 1;
+      limit ??= 20;
+      const { readings, total } = await repository.page(userId, date, limit, (page - 1) * limit);
+      return { readings, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    },
     find: repository.find,
     remove: repository.remove,
 

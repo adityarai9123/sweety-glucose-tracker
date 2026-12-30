@@ -2,7 +2,8 @@
 
 Sweety tracks up to four daily blood glucose readings per user. The React
 frontend uses Express and PostgreSQL for authentication, reading history and
-daily, month-to-date and previous-month reports.
+daily, month-to-date and previous-month reports. Phase 6 adds daily average
+trend charts for both monthly views, paginated history and React component tests.
 
 ## Local setup
 
@@ -62,7 +63,9 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 | --- | --- |
 | npm run dev:client | Start Vite alone |
 | npm run dev:server | Start Express in watch mode |
-| npm test | Run API, report range, configuration and migration checks without PostgreSQL |
+| npm test | Run backend tests followed by the frontend Vitest suite without PostgreSQL |
+| npm test -w client | Run just the React Testing Library and chart data tests |
+| npm test -w server | Run only the database-independent backend tests |
 | npm run test:integration | Verify the isolated database, migrate it and run real PostgreSQL tests |
 | npm run seed | Add fictional demo data to the development application database |
 | npm run build | Build the client into client/dist |
@@ -80,8 +83,9 @@ URL or signing key belongs in the client environment.
 - **/dashboard** opens on the application's current day. Use the date
   picker or arrows, then choose Add for an empty slot. The reading dialog
   marks occupied slots. Use the pencil to edit and the bin to confirm deletion.
-- **/readings** shows the full history. Filter by date and use Clear filter
-  to restore all dates. Editing a reading can move it to a free slot or date.
+- **/readings** shows 20 readings per page. Previous and Next navigate history.
+  Filtering by date or clearing the filter returns to the first page. Editing
+  refreshes the current page. Deleting its last row returns to the last available page.
 - **/reports** uses the selected date for Daily, Month to date or Monthly
   (previous calendar month). The API supplies all statistics and date ranges.
 
@@ -158,6 +162,29 @@ PostgreSQL bigint values up to 9223372036854775807, returned as JSON strings.
 | PATCH /api/readings/:id | 200 with the updated reading |
 | DELETE /api/readings/:id | 204 with no body |
 
+### Optional history pagination
+
+With neither page nor limit, GET /api/readings still returns all matching rows
+under `readings`. Supplying either enables pagination, with page 1 and limit 20
+as defaults. Use positive decimal integers without leading zeros. Page is capped
+at 1,000,000 and limit at 100 to bound offset arithmetic. Invalid or repeated
+parameters return 400. Use `GET /api/readings?page=1&limit=20` for the first
+page or combine with the existing date filter. For example,
+`GET /api/readings?date=2024-02-29&page=1&limit=1` might return
+
+```json
+{
+  "readings": [{"id":"42","date":"2024-02-29","timeSlot":"morning_fasting","glucoseValue":95}],
+  "pagination": {"page":1,"limit":1,"total":3,"totalPages":3}
+}
+```
+
+The total counts only the authenticated user's matching rows. Pages retain
+date-descending and chronological slot order. An out-of-range page returns
+an empty array with the actual totals. Zero matches means zero total pages.
+
+### Writing readings
+
 Example POST body
 
 ```json
@@ -230,24 +257,42 @@ snapshot as the statistics. Example with two readings
 }
 ```
 
-Month-to-date and previous-month responses omit the readings array.
+Month-to-date and previous-month responses omit the readings array and
+include a chronological `trend` of days with readings. Each entry contains
+date, average, highest, lowest and count. PostgreSQL computes the trend and
+summary in one statement. The overall average uses all individual readings,
+even when different days have different counts. The Recharts view covers
+every date in the inclusive range. Missing days appear as gaps without
+interpolation or zero substitution. Hover over a point or use the keyboard
+to explore daily statistics. History pagination never affects the chart.
 Example month-to-date response
 
 ```json
-{"report":{"type":"mtd","selectedDate":"2026-10-15","startDate":"2026-10-01","endDate":"2026-10-15","highest":180,"lowest":95,"average":135,"count":4}}
+{
+  "report": {
+    "type":"mtd","selectedDate":"2026-10-15","startDate":"2026-10-01","endDate":"2026-10-15",
+    "highest":180,"lowest":95,"average":135,"count":4,
+    "trend":[
+      {"date":"2026-10-01","average":132.5,"highest":145,"lowest":120,"count":2},
+      {"date":"2026-10-15","average":137.5,"highest":180,"lowest":95,"count":2}
+    ]
+  }
+}
 ```
 
 An empty range returns 200 with count zero and null glucose statistics.
 Daily reports also include `"readings":[]`. Example empty previous month
 
 ```json
-{"report":{"type":"monthly","selectedDate":"2026-10-15","startDate":"2026-09-01","endDate":"2026-09-30","highest":null,"lowest":null,"average":null,"count":0}}
+{"report":{"type":"monthly","selectedDate":"2026-10-15","startDate":"2026-09-01","endDate":"2026-09-30","highest":null,"lowest":null,"average":null,"count":0,"trend":[]}}
 ```
 
 ## Testing and local demo
 
-`npm test` uses ephemeral signing keys and isolated repositories without a
-database. For `npm run test:integration`, add TEST_DATABASE_URL from .env.example
+`npm test` uses ephemeral signing keys and isolated repositories. Frontend
+tests use Vitest, jsdom, React Testing Library, jest-dom and user-event with
+mocked requests. Neither suite requires a running API or database.
+For `npm run test:integration`, add TEST_DATABASE_URL from .env.example
 to the root .env with your local password encoded. Use localhost port 5432,
 database sweety_test and role sweety_app with schema creation permissions.
 Use a direct URL without query options. The runner never uses DATABASE_URL.
@@ -266,6 +311,27 @@ account `sweety-demo@example.invalid` and password `Fictional-Sweety-2026!`.
 Never use this public account in production. The seed inserts four synthetic
 readings per day from the previous month's first day through today. Reruns
 fill missing slots, preserve edits and refuse a mismatched demo account.
+
+## Manual browser verification
+
+Run `npm run dev` and open the client URL above. Use only fictional data.
+
+1. Register a disposable account, sign in, refresh and verify the session.
+   Check an empty month shows an empty state. Try blank, malformed, fractional
+   and out-of-range glucose entries. Verify the form keeps its values.
+2. On a past month, add readings on days 1, 2 and 4, with two values on day 1.
+   Select day 4 in Month to date. Check the missing day 3 breaks the line,
+   the tooltip values match the daily report and the total counts all readings.
+3. Choose the next month's first day in Monthly. Check the full previous month.
+   Resize to a phone width and check axis labels, tooltips and page overflow.
+4. With the seeded local demo, navigate history using Tab and Enter. Check
+   page ranges, disabled controls and ordering. Filter from page 2, then clear.
+   Edit a page 2 reading and confirm the refreshed value and corresponding report.
+5. With a disposable account containing 21 readings, delete the only reading
+   on page 2. Expect page 1 with 20 readings. Confirm logout protects all pages.
+
+The chart and pagination are implemented. Automated cross-browser coverage
+remains a possible future improvement. The manual checklist uses no browser framework.
 
 ## Architecture and schema
 
