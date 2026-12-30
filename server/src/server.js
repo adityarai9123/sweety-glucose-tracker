@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { env, pool } from './config/db.js';
+import { validateJwtSecret } from './config/env.js';
 
 let server;
 let closing = false;
@@ -45,10 +46,12 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 try {
-  server = createApp(pool, env).listen(env.port, error => {
+  const jwtSecret = validateJwtSecret(process.env.JWT_SECRET);
+  server = createApp(pool, { ...env, jwtSecret }).listen(env.port, error => {
     if (error) return startupFailed(error);
     if (!closing) console.log('Sweety API listening on port', env.port);
   });
 } catch (error) {
+  if (error.message.startsWith('Invalid configuration: JWT_SECRET')) console.error(error.message);
   startupFailed(error);
 }

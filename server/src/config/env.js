@@ -42,6 +42,13 @@ export function validateEnv(source) {
   };
 }
 
+export function validateJwtSecret(secret) {
+  if (typeof secret !== 'string' || !/^[a-f0-9]{64}$/i.test(secret) || /^(.+)\1+$/i.test(secret)) {
+    throw new Error('Invalid configuration: JWT_SECRET (generate 32 random bytes as 64 hex characters)');
+  }
+  return secret;
+}
+
 export function loadEnv() {
   dotenv.config({
     path: fileURLToPath(new URL('../../../.env', import.meta.url)),

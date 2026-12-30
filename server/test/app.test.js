@@ -1,10 +1,13 @@
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { handleError } from '../src/middleware/errors.js';
 
-const env = { nodeEnv: 'test', clientOrigin: 'https://allowed.example' };
+const env = {
+  nodeEnv: 'test', clientOrigin: 'https://allowed.example', jwtSecret: randomBytes(32).toString('hex'),
+};
 
 async function start(t, query) {
   const server = createApp({ query }, env).listen(0, '127.0.0.1');

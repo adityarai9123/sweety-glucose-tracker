@@ -1,6 +1,6 @@
 # Database verification
 
-After configuring the root .env, run `npm run migrate` twice. The second run should skip 001.
+After configuring the root .env, run `npm run migrate` twice. The second run should skip 001 and 002.
 Connect to sweety as sweety_app and check the ledger and constraints in psql.
 
 ```sql
@@ -9,7 +9,19 @@ SELECT version, applied_at FROM schema_migrations ORDER BY version;
 \d glucose_readings
 ```
 
-Expect one entry for 001 on a fresh installation. The unique B-tree on
+Expect versions 001 and 002 and the users_email_normalized check constraint.
+Before upgrading, count email collision groups without displaying addresses.
+
+```sql
+SELECT count(*) FROM (
+  SELECT 1 FROM users
+  GROUP BY lower(regexp_replace(email, '^[[:space:]]+|[[:space:]]+$', '', 'g'))
+  HAVING count(*) > 1
+) AS conflicts;
+```
+
+If the count is positive, resolve account ownership before migrating.
+The unique B-tree on
 (user_id, reading_date, time_slot) supports equality on user_id followed by
 a date range. Avoid a second index on the same prefix.
 
