@@ -1,14 +1,63 @@
-# sweety-glucose-tracker
+# Sweety — Blood glucose tracker
 
-Sweety tracks up to four daily blood glucose readings per user. The React
-frontend uses Express and PostgreSQL for authentication, reading history and
-daily, month-to-date and previous-month reports. Phase 6 adds daily average
-trend charts for both monthly views, paginated history and React component tests.
+Sweety is a full-stack web application for the Kenpath assignment. Each user
+can record up to four glucose readings per day, review their history and
+compare daily and monthly statistics.
+
+[Setup](#local-setup) · [Demo account](#demo-account) · [Screenshots](#screenshots) ·
+[API reference](#api-reference) · [Tests](#testing) · [Architecture](#architecture-and-schema)
+
+## Features
+
+- Register, sign in, restore a session on refresh and sign out across tabs.
+- Add, edit and delete personal readings. The dashboard shows open meal slots
+  and refreshes the day's highest, lowest, average and count after changes.
+- Filter history by date. Review a single day, the month to date or the
+  previous calendar month from a responsive desktop or mobile layout.
+
+### Implemented bonuses
+
+1. **Trend charts** show daily averages in both monthly views, with gaps for missing days.
+2. **Server-side pagination** returns 20 readings per history page and respects date filters.
+3. **React Testing Library tests** cover form validation, edits, failed submissions,
+   history navigation, chart rendering and failure states.
+
+## Technology stack
+
+| Layer | Tools |
+| --- | --- |
+| Client | React 19, React Router, Vite, Recharts, Lucide and CSS |
+| API | Node.js, Express 5, Zod, bcrypt, jsonwebtoken, Helmet and CORS |
+| Storage | PostgreSQL, pg and versioned SQL migrations |
+| Testing | Node.js test runner, Vitest, jsdom, React Testing Library and user-event |
 
 ## Local setup
 
-Use Node.js 24, npm 11 and the existing PostgreSQL 19 installation.
-In PowerShell at the repository root, run the following once.
+Use Node.js 24.11.1 or a later 24.x release, npm 11 and PostgreSQL 19 with
+the `psql` client. The commands below use PowerShell from the repository root.
+
+### PostgreSQL setup
+
+Start PostgreSQL on localhost port 5432. If the role and databases already
+exist, **skip their creation**. On a fresh installation, connect as a local
+administrator with `psql -U postgres -d postgres` and run the following in
+`psql`. The password prompt keeps the password out of command history.
+
+```sql
+CREATE ROLE sweety_app LOGIN;
+\password sweety_app
+CREATE DATABASE sweety OWNER sweety_app;
+CREATE DATABASE sweety_test OWNER sweety_app;
+\q
+```
+
+Only integration tests need `sweety_test`. For pre-existing databases, the
+role needs CONNECT on each database, USAGE and CREATE on the target schema
+and ownership of objects it migrates.
+
+### Install dependencies and configure the environment
+
+One installation uses the root lockfile for both workspaces.
 
 ```powershell
 npm ci
@@ -18,9 +67,8 @@ if (-not (Test-Path .env)) {
 ```
 
 Edit the root `.env` locally before starting the API. Keep it private.
-The existing `sweety_app` role needs CONNECT on `sweety` and USAGE and CREATE
-on the target schema. PostgreSQL runs on localhost port 5432.
-Use the existing database and role. No Docker setup is needed.
+Replace the password placeholders in the URLs you use. Percent-encode
+special characters in the password portion only.
 
 | Variable | Purpose |
 | --- | --- |
@@ -40,15 +88,19 @@ and copy it to the clipboard.
 node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))" | Set-Clipboard
 ```
 
-Paste it after `JWT_SECRET=` in the root `.env`, adding the key if upgrading
-from Phase 1. Clear the clipboard afterward. Keep this value out of source
+Paste it after `JWT_SECRET=` in the root `.env`.
+Clear the clipboard afterward. Keep this value out of source
 control and client code. Restart the server after changing it.
+
+### Migrate and run
 
 Migration 002 trims and lowercases existing emails. If two accounts would
 collide, the transaction rolls back. Review conflicts before retrying.
 
 ```powershell
 npm run migrate
+# Optional for a local demo with NODE_ENV=development
+npm run seed
 npm run dev
 ```
 
@@ -69,6 +121,15 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 | npm run test:integration | Verify the isolated database, migrate it and run real PostgreSQL tests |
 | npm run seed | Add fictional demo data to the development application database |
 | npm run build | Build the client into client/dist |
+
+### Production build
+
+Run `npm run build` at the repository root. Serve `client/dist` through a
+static host with an `index.html` fallback for client routes. Set
+`NODE_ENV=production`, use the public HTTPS origin for `CLIENT_ORIGIN`,
+configure the database and signing secret, then run `npm run migrate` and
+`npm start -w server`. Forward `/api` to Express before applying the fallback.
+The Vite development proxy is only available during development.
 
 ## Browser workflow
 
@@ -104,7 +165,29 @@ Requests time out after 20 seconds. Sweety never retries writes automatically.
 After an interrupted save or deletion, reload the readings to check whether
 the change reached the server before submitting again.
 
-## Authentication API
+## Screenshots
+
+These browser captures use fictional test accounts and synthetic readings.
+
+![Dashboard showing a fasting reading and three available slots](docs/screenshots/dashboard.png)
+
+![February report with a daily tooltip and a gap on February 10](docs/screenshots/trend.png)
+
+<details>
+<summary>Monthly report on a phone</summary>
+
+![Mobile layout with summary cards and a trend chart](docs/screenshots/trendmobile.png)
+
+</details>
+
+## API reference
+
+| Method and path | Access | Result |
+| --- | --- | --- |
+| GET /api/health | Public | Database availability, 200 or 503 |
+| GET /api/calendar | Signed in | Application date and timezone |
+
+### Authentication API
 
 | Method and path | Input | Success |
 | --- | --- | --- |
@@ -219,6 +302,9 @@ Invalid input returns 400, missing or invalid sessions 401, disallowed browser
 writes 403, missing or other users' readings 404 and slot or daily conflicts 409.
 PostgreSQL enforces uniqueness at write time. The API reads the day again to
 explain a conflict, so concurrent edits may affect which 409 message appears.
+For example, an occupied lunch slot returns “You already have an After lunch
+reading for this date.” Creating a fifth reading returns “You can add only 4
+readings per day.”
 
 ## Report API
 
@@ -287,12 +373,25 @@ Daily reports also include `"readings":[]`. Example empty previous month
 {"report":{"type":"monthly","selectedDate":"2026-10-15","startDate":"2026-09-01","endDate":"2026-09-30","highest":null,"lowest":null,"average":null,"count":0,"trend":[]}}
 ```
 
-## Testing and local demo
+## Testing
+
+Run these commands from the root. The first runs both database-independent
+suites. The next two run each suite separately.
+
+```powershell
+npm test
+npm test -w server
+npm test -w client
+```
 
 `npm test` uses ephemeral signing keys and isolated repositories. Frontend
 tests use Vitest, jsdom, React Testing Library, jest-dom and user-event with
 mocked requests. Neither suite requires a running API or database.
-For `npm run test:integration`, add TEST_DATABASE_URL from .env.example
+
+### PostgreSQL integration tests
+
+The separate test database keeps fixture writes and constraint checks away
+from application data. For `npm run test:integration`, add TEST_DATABASE_URL from .env.example
 to the root .env with your local password encoded. Use localhost port 5432,
 database sweety_test and role sweety_app with schema creation permissions.
 Use a direct URL without query options. The runner never uses DATABASE_URL.
@@ -300,6 +399,8 @@ It checks current_database() on every connection, applies migrations in the
 test database, creates uniquely named fixtures and removes their rows. Schema
 and migration history remain for later runs. Negative SQL checks use savepoints
 and always roll back their dedicated transaction. Seed checks use temporary tables.
+
+## Demo account
 
 For a local demo, explicitly set NODE_ENV=development in the root .env or
 process environment. The API's default development mode does not enable seeding.
@@ -335,6 +436,19 @@ remains a possible future improvement. The manual checklist uses no browser fram
 
 ## Architecture and schema
 
+The browser sends JSON requests to Express. Routes apply session and
+validation checks, controllers translate HTTP requests and responses,
+services enforce business rules and repositories execute parameterized SQL.
+Queries use the verified user ID for ownership, including aggregate counts.
+An HttpOnly cookie keeps the JWT out of browser JavaScript and local storage.
+
+PostgreSQL fits the fixed user-to-readings relationship. Compared with a
+MongoDB document model, this schema makes foreign keys, slot checks and
+grouped date queries straightforward. The four allowed slots combined with
+`UNIQUE (user_id, reading_date, time_slot)` cap a day at four readings even
+when requests race. Database aggregation keeps report totals and chart
+points consistent in one snapshot without transferring the entire history.
+
 Both npm workspaces use JavaScript ES modules. The server loads the root
 environment with dotenv relative to its config module. The HTTP entry point
 passes a pg pool into the Express app and drains HTTP before closing the pool
@@ -353,6 +467,17 @@ error handlers.
 The migration runner locks and applies pending database/migrations SQL files
 in version order in one transaction, recording each version in schema_migrations.
 Applied migrations are immutable. Add a new SQL file with the next consecutive
-three-digit version starting at 001 (for example, `002_add_index.sql`).
+three-digit version (currently `003` for the next migration).
 The runner checks version history but does not detect edits to applied SQL.
 See [database verification](docs/database.md) for checks and index rationale.
+
+## Assumptions, limitations and future improvements
+
+- One application timezone defines today for all users. Values use mg/dl
+  and each day has four fixed slots. The demo uses synthetic data.
+- The local setup assumes one API instance. Rate limits reset on restart.
+  Logout clears the browser cookie, but there is no server-side token revocation.
+- The history API retains unpaginated access for compatibility. The UI uses
+  offset pagination, so concurrent changes can shift rows between pages.
+- Automated browser end-to-end tests and a hosted deployment are outside this
+  submission. The manual checklist above could become a cross-browser suite.
