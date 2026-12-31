@@ -4,8 +4,17 @@ Sweety is a full-stack web application for the Kenpath assignment. Each user
 can record up to four glucose readings per day, review their history and
 compare daily and monthly statistics.
 
-[Setup](#local-setup) · [Demo account](#demo-account) · [Screenshots](#screenshots) ·
+[Local setup](#local-setup) · [Local demo account](#local-demo-account) · [Screenshots](#screenshots) ·
 [API reference](#api-reference) · [Tests](#testing) · [Architecture](#architecture-and-schema)
+
+## Live Demo
+
+**Open Sweety on Render** — (https://sweety-glucose-tracker-8h0o.onrender.com)
+
+The free Render instance may take about a minute to respond after inactivity.
+Choose **Create an account** and register with a fictional name and email
+address. Use only **fictional health data** to explore readings, reports and charts.
+The [seeded account](#local-demo-account) is for local development only.
 
 ## Features
 
@@ -126,8 +135,8 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 
 ## Deployment on Render and Neon
 
-**Public demo only. Enter fictional health data only.** These are setup
-instructions for a prospective deployment. No live instance is assumed.
+Sweety runs on Render with Neon PostgreSQL. Express serves the React build
+and API from one HTTPS origin. Follow these steps to reproduce the deployment.
 
 ### 1. Prepare Neon
 
@@ -471,14 +480,14 @@ test database, creates uniquely named fixtures and removes their rows. Schema
 and migration history remain for later runs. Negative SQL checks use savepoints
 and always roll back their dedicated transaction. Seed checks use temporary tables.
 
-## Demo account
+## Local demo account
 
 For a local demo, explicitly set NODE_ENV=development in the root .env or
 process environment. The API's default development mode does not enable seeding.
 Use a direct local DATABASE_URL for sweety without URL overrides. Both seed and
 integration commands verify the connected database name and server loopback
 address before writing. Run
-`npm run migrate` then `npm run seed`. Sign in with the public fictional
+`npm run migrate` then `npm run seed`. On localhost, sign in with the fictional
 account `sweety-demo@example.invalid` and password `Fictional-Sweety-2026!`.
 Never use this public account in production. The seed inserts four synthetic
 readings per day from the previous month's first day through today. Reruns
