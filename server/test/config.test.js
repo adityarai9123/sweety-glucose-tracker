@@ -5,6 +5,18 @@ import { pendingMigrations } from '../src/utils/migrations.js';
 
 const config = { DATABASE_URL: 'postgresql://localhost/example' };
 
+test('direct Neon connections enforce verified TLS without changing local URLs', () => {
+  assert.equal(validateEnv(config).databaseUrl, config.DATABASE_URL);
+  const direct = 'postgresql://ep-example.us-east-1.aws.neon.tech/example';
+  for (const suffix of ['', '?sslmode=require&channel_binding=require', '?sslmode=disable']) {
+    const url = new URL(validateEnv({ DATABASE_URL: direct + suffix }).databaseUrl);
+    assert.equal(url.searchParams.get('sslmode'), 'verify-full');
+  }
+  for (const url of [direct.replace('example.', 'example-pooler.'), direct + '?ssl=no-verify']) {
+    assert.throws(() => validateEnv({ DATABASE_URL: url }), { message: 'Invalid configuration: DATABASE_URL' });
+  }
+});
+
 test('configuration defaults and valid overrides', () => {
   assert.equal(validateEnv(config).timezone, 'Asia/Kolkata');
   for (const port of ['1', '65535']) {
@@ -19,6 +31,7 @@ for (const [key, values] of Object.entries({
   DATABASE_URL: [undefined, 'https://example.org/db', 'postgresql:///db', 'postgres://host', 'private'],
   CLIENT_ORIGIN: ['ftp://example.org', 'https://example.org/path', 'https://user@example.org'],
   NODE_ENV: ['staging', ''],
+  TRUST_PROXY_HOPS: ['true', '2', '-1'],
   APP_TIMEZONE: ['Unknown/Zone', '+05:30', ''],
 })) {
   test('invalid ' + key + ' reports only the key', () => {

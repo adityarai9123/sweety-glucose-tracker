@@ -47,7 +47,7 @@ process.on('SIGTERM', shutdown);
 
 try {
   const jwtSecret = validateJwtSecret(process.env.JWT_SECRET);
-  server = createApp(pool, { ...env, jwtSecret }).listen(env.port, error => {
+  server = createApp(pool, { ...env, jwtSecret }).listen(env.port, '0.0.0.0', error => {
     if (error) return startupFailed(error);
     if (!closing) console.log('Sweety API listening on port', env.port);
   });

@@ -9,8 +9,10 @@ export function validateEnv(source) {
   const {
     PORT = '3000', DATABASE_URL, CLIENT_ORIGIN = 'http://localhost:5173',
     NODE_ENV = 'development', APP_TIMEZONE = 'Asia/Kolkata',
+    TRUST_PROXY_HOPS = '0',
   } = source;
   const invalid = [];
+  if (!['0', '1'].includes(TRUST_PROXY_HOPS)) invalid.push('TRUST_PROXY_HOPS');
   const port = Number(PORT);
   if (!/^\d+$/.test(PORT) || port < 1 || port > 65535) invalid.push('PORT');
 
@@ -19,6 +21,18 @@ export function validateEnv(source) {
       !db.hostname || db.pathname.length < 2 || db.port === '0' ||
       /[\s#]|%(?![\da-f]{2})/i.test(DATABASE_URL)) {
     invalid.push('DATABASE_URL');
+  }
+
+  // Use one direct Neon endpoint for the application pool and migration session.
+  const hostname = db?.hostname.toLowerCase().replace(/\.$/, '');
+  const neon = hostname?.endsWith('.neon.tech');
+  if (neon) {
+    const options = db.searchParams;
+    if (hostname.split('.')[0].endsWith('-pooler') ||
+        [...options.keys()].some(key => !['sslmode', 'channel_binding'].includes(key))) {
+      invalid.push('DATABASE_URL');
+    }
+    options.set('sslmode', 'verify-full');
   }
 
   const origin = parseUrl(CLIENT_ORIGIN);
@@ -37,7 +51,8 @@ export function validateEnv(source) {
 
   if (invalid.length) throw new Error('Invalid configuration: ' + invalid.join(', '));
   return {
-    port, databaseUrl: DATABASE_URL, clientOrigin: origin.origin,
+    port, databaseUrl: neon ? db.href : DATABASE_URL, clientOrigin: origin.origin,
+    trustProxyHops: Number(TRUST_PROXY_HOPS),
     nodeEnv: NODE_ENV, timezone: APP_TIMEZONE,
   };
 }

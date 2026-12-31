@@ -78,6 +78,7 @@ special characters in the password portion only.
 | PORT | Express and Vite proxy target port, integer 1–65535, default 3000 |
 | CLIENT_ORIGIN | CORS origin, default http://localhost:5173 |
 | NODE_ENV | development (default), production or test |
+| TRUST_PROXY_HOPS | Defaults to 0. Production accepts 1 for a single trusted proxy hop. |
 | APP_TIMEZONE | IANA timezone for today's date and demo data, default Asia/Kolkata |
 
 The API rejects malformed keys and repeated patterns. Correct format alone
@@ -121,15 +122,86 @@ Vite proxies /api to Express. A successful SELECT 1 returns HTTP 200 with
 | npm run test:integration | Verify the isolated database, migrate it and run real PostgreSQL tests |
 | npm run seed | Add fictional demo data to the development application database |
 | npm run build | Build the client into client/dist |
+| npm start | Start Express without watchers. Set NODE_ENV=production to serve the built client. |
 
-### Production build
+## Deployment on Render and Neon
 
-Run `npm run build` at the repository root. Serve `client/dist` through a
-static host with an `index.html` fallback for client routes. Set
-`NODE_ENV=production`, use the public HTTPS origin for `CLIENT_ORIGIN`,
-configure the database and signing secret, then run `npm run migrate` and
-`npm start -w server`. Forward `/api` to Express before applying the fallback.
-The Vite development proxy is only available during development.
+**Public demo only. Enter fictional health data only.** These are setup
+instructions for a prospective deployment. No live instance is assumed.
+
+### 1. Prepare Neon
+
+Create a dedicated Neon project and database near the Render region. In
+**Connect**, choose a role that can create and own the application schema
+objects. Turn off connection pooling and copy the **direct** connection
+string into Render's secret environment settings. Keep it out of Git.
+
+The API uses its own `pg.Pool`. Both the API and the migration runner use
+the same direct endpoint. On standard `.neon.tech` hosts, Sweety rejects
+`-pooler` endpoints and forces `sslmode=verify-full` for certificate and
+hostname verification. Only `sslmode` and `channel_binding` query parameters
+are accepted for Neon. See [Neon TLS guidance](https://neon.com/docs/connect/connect-securely)
+and [connection pooling](https://neon.com/docs/connect/connection-pooling).
+
+### 2. Configure a Render Node.js Web Service
+
+Connect the reviewed repository and branch as a [Web Service](https://render.com/docs/web-services).
+Select Node and leave the root directory at the repository root. Use one
+service for the React build and API. Configure these values on Render only.
+
+| Variable | Production setting |
+| --- | --- |
+| `NODE_VERSION` | `24.11.1` or a supported newer 24.x patch |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | Secret direct Neon URL from step 1 |
+| `JWT_SECRET` | New secret generated as above, separate from development |
+| `CLIENT_ORIGIN` | Exact public HTTPS origin, e.g. `https://your-service.onrender.com`, without a trailing slash |
+| `APP_TIMEZONE` | `Asia/Kolkata` or the desired IANA timezone |
+| `PORT` | Leave Render's supplied value in place. Express listens on `0.0.0.0`. |
+| `TRUST_PROXY_HOPS` | See the proxy check below. Default `0`. |
+
+Do not upload your local `.env`, supply `TEST_DATABASE_URL`, run the demo
+seed or prefix secrets with `VITE_`. Register a fictional account for the demo.
+
+### 3. Build, migrate and start
+
+| Render setting | Command |
+| --- | --- |
+| Build | `npm ci --include=dev && npm run build` |
+| Pre-deploy on a paid web service | `npm run migrate` |
+| Start with pre-deploy configured | `npm start` |
+| Start on Free without a pre-deploy step | `npm run migrate && npm start` |
+
+Use one start command. The build needs Vite and the client development
+dependencies. [Render pre-deploy commands](https://render.com/docs/deploys)
+require a paid web service. On Free, the migration check runs on each start.
+The transaction advisory lock serializes runners and applied versions are
+skipped. A migration failure stops startup.
+
+### 4. Verify HTTPS and the reverse proxy
+
+Render terminates HTTPS. Express serves `client/dist` and handles relative
+`/api` requests on the same origin. The production session cookie is
+Secure, HttpOnly and SameSite=Strict. Use the configured HTTPS hostname
+for login and writes. Update `CLIENT_ORIGIN` if the public domain changes.
+
+For IP rate limiting, use `TRUST_PROXY_HOPS=1` only after verifying all
+requests arrive through a trusted ingress that sets the rightmost
+`X-Forwarded-For` address to the client IP. Check this again if a CDN or
+another proxy is added. With `0`, clients may share the proxy's rate limit.
+Never allow unrestricted proxy trust.
+
+Check `/api/health` for HTTP 200, sign in and refresh `/dashboard`,
+`/readings` and `/reports`. Check that `/api/unknown` returns JSON 404.
+Verify a fictional reading persists after logout and login.
+
+### Free-tier limits
+
+[Render Free](https://render.com/docs/free) spins down after 15 idle minutes
+and has monthly usage limits and an ephemeral filesystem.
+[Neon Free](https://neon.com/docs/introduction/scale-to-zero) suspends idle
+compute after five minutes. Cold starts can exceed the client's 20-second
+timeout. Check existing readings before repeating an interrupted write.
 
 ## Browser workflow
 
@@ -152,8 +224,8 @@ URL or signing key belongs in the client environment.
 
 Authenticated GET /api/calendar returns only `today` (YYYY-MM-DD) and
 `timezone` (APP_TIMEZONE). Browser requests use relative /api paths and
-include cookies. To serve client/dist outside Vite, route /api to Express
-and serve index.html for React Router paths. Production cookies require HTTPS.
+include cookies. Vite proxies these requests during development. Production
+Express serves the built client and React Router entry point directly.
 
 Select the profile indicator to see the full name and email. Protected tabs
 recheck the session on focus and when they become visible. Browsers with
@@ -224,8 +296,7 @@ any supplied Origin must match CLIENT_ORIGIN. Unexpected origins, including
 for same-site requests. PowerShell and other clients may omit both headers.
 
 Login and registration each allow 10 attempts per IP per 15 minutes, then
-return 429. In-memory counters suit this single-instance assignment and reset
-on restart. Multiple instances would need a shared store. Express uses the
+return 429. Counters reset on restart. Express uses the
 direct peer IP by default, so clients behind a proxy may share one limit.
 Only trust known proxy hops if deploying behind a reverse proxy.
 
@@ -431,9 +502,6 @@ Run `npm run dev` and open the client URL above. Use only fictional data.
 5. With a disposable account containing 21 readings, delete the only reading
    on page 2. Expect page 1 with 20 readings. Confirm logout protects all pages.
 
-The chart and pagination are implemented. Automated cross-browser coverage
-remains a possible future improvement. The manual checklist uses no browser framework.
-
 ## Architecture and schema
 
 The browser sends JSON requests to Express. Routes apply session and
@@ -471,13 +539,16 @@ three-digit version (currently `003` for the next migration).
 The runner checks version history but does not detect edits to applied SQL.
 See [database verification](docs/database.md) for checks and index rationale.
 
-## Assumptions, limitations and future improvements
+## Notes
 
-- One application timezone defines today for all users. Values use mg/dl
-  and each day has four fixed slots. The demo uses synthetic data.
-- The local setup assumes one API instance. Rate limits reset on restart.
-  Logout clears the browser cookie, but there is no server-side token revocation.
-- The history API retains unpaginated access for compatibility. The UI uses
-  offset pagination, so concurrent changes can shift rows between pages.
-- Automated browser end-to-end tests and a hosted deployment are outside this
-  submission. The manual checklist above could become a cross-browser suite.
+### Assumptions
+
+- Each account represents one person tracking their own glucose in mg/dl across four daily slots.
+- All users share one calendar timezone (`APP_TIMEZONE`, default `Asia/Kolkata`).
+- The demo runs on a single API instance with in-memory rate limits and uses fictional data only.
+
+### Improvements with More Time
+
+- Automate the manual browser checks across desktop and mobile browsers.
+- Let users choose their timezone for date validation and reports.
+- Revoke sessions on the server at logout and share rate limits across API instances.

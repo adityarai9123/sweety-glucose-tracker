@@ -79,7 +79,8 @@ export default function AuthPage({ register = false }) {
     <section className="auth-form">
       <form ref={formRef} onSubmit={submit} noValidate onChange={() => setError(null)}>
         <h1>{register ? 'Create your account' : 'Welcome back'}</h1>
-        <p>{register ? 'Get started with Sweety.' : 'Sign in to your Sweety account.'}</p>
+        <p>{import.meta.env.PROD ? 'Public demo. Enter fictional health data only.'
+          : register ? 'Get started with Sweety.' : 'Sign in to your Sweety account.'}</p>
         {notice && <div role="status" className="notice">{notice}</div>}
         <ErrorMessage message={!error?.field && error?.message} />
         {register && <Field label="Full name" error={fieldError('name')}>{(id, attrs) => <div className="input-wrap"><UserRound />
